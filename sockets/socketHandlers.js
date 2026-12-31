@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const mongoose = require("mongoose");
-const { sub } = require("../redis/redisClient");
+const { pub, sub } = require("../redis/redisClient");
 const Group = require("../models/group");
 const socketRegistry = require("../security/socketRegistry");
 const { produceMessage } = require("../kafka/kafka");
@@ -10,13 +10,33 @@ const onlineUsers = new Map();
 const connectionCounts = new Map();
 const MESSAGE_WINDOW_MS = 10_000;
 const MESSAGE_LIMIT = 8;
+const TYPING_WINDOW_MS = 5_000;
+const TYPING_LIMIT = 15;
 const CONNECTION_LIMIT = 4;
 
-function removeFromRoom(io, socket) {
+async function publishTyping(roomid, senderId, sender, isTyping) {
+    try {
+        await pub.publish(`typing:${roomid}`, JSON.stringify({
+            roomid,
+            senderId,
+            sender,
+            isTyping,
+        }));
+    } catch (error) {
+        console.error(JSON.stringify({ level: "error", event: "typing_publish_failed", error: error.message }));
+    }
+}
+
+async function removeFromRoom(io, socket) {
     const { user, roomid } = socket.data;
-    if (!roomid || !user || !onlineUsers.has(roomid)) return Promise.resolve();
-    const users = onlineUsers.get(roomid);
+    if (!roomid || !user || !onlineUsers.has(roomid)) return;
     const userId = String(user._id);
+    if (socket.data.isTyping) {
+        socket.data.isTyping = false;
+        await publishTyping(roomid, userId, user.displayName, false);
+    }
+    const users = onlineUsers.get(roomid);
+    if (!users) return;
     const presence = users.get(userId);
     if (presence) presence.sockets.delete(socket.id);
     if (presence && presence.sockets.size === 0) {
@@ -26,11 +46,10 @@ function removeFromRoom(io, socket) {
     io.to(roomid).emit("update_online_users", Array.from(users.values(), (entry) => entry.name));
     if (users.size === 0) {
         onlineUsers.delete(roomid);
-        return sub.unsubscribe(`room:${roomid}`).catch((error) => {
+        await sub.unsubscribe(`room:${roomid}`, `typing:${roomid}`).catch((error) => {
             console.error(JSON.stringify({ level: "error", event: "redis_unsubscribe_failed", error: error.message }));
         });
     }
-    return Promise.resolve();
 }
 
 module.exports = (io) => {
@@ -46,6 +65,8 @@ module.exports = (io) => {
         connectionCounts.set(userId, activeConnections + 1);
         socketRegistry.register(socket);
         socket.data.messageWindow = { started: Date.now(), count: 0 };
+        socket.data.typingWindow = { started: Date.now(), count: 0 };
+        socket.data.isTyping = false;
         console.log(JSON.stringify({ level: "info", event: "socket_connected", socketId: socket.id, userId }));
 
         socket.on("join_room", async (data = {}, acknowledge = () => {}) => {
@@ -66,7 +87,8 @@ module.exports = (io) => {
                 if (!onlineUsers.get(roomid).has(userId)) onlineUsers.get(roomid).set(userId, { name: user.displayName, sockets: new Set() });
                 onlineUsers.get(roomid).get(userId).sockets.add(socket.id);
                 socket.data.roomid = roomid;
-                await sub.subscribe(`room:${roomid}`);
+                socket.data.isTyping = false;
+                await sub.subscribe(`room:${roomid}`, `typing:${roomid}`);
                 io.to(roomid).emit("update_online_users", Array.from(onlineUsers.get(roomid).values(), (entry) => entry.name));
                 acknowledge({ ok: true });
             } catch (error) {
@@ -77,6 +99,53 @@ module.exports = (io) => {
                 await socket.leave(roomid);
                 console.error(JSON.stringify({ level: "error", event: "room_join_failed", error: error.message }));
                 acknowledge({ ok: false, error: "Unable to join this room" });
+            }
+        });
+
+        socket.on("typing", async (data = {}, acknowledge = () => {}) => {
+            const roomid = typeof data.roomid === "string" ? data.roomid : "";
+            const isTyping = data.isTyping;
+            if (!mongoose.isValidObjectId(roomid) || typeof isTyping !== "boolean") {
+                return acknowledge({ ok: false, error: "Invalid typing event" });
+            }
+            if (socket.data.roomid !== roomid) {
+                return acknowledge({ ok: false, error: "Join this room before typing" });
+            }
+            if (!isTyping) {
+                if (socket.data.isTyping) {
+                    socket.data.isTyping = false;
+                    await publishTyping(roomid, userId, user.displayName, false);
+                }
+                return acknowledge({ ok: true });
+            }
+
+            const window = socket.data.typingWindow;
+            const now = Date.now();
+            if (now - window.started >= TYPING_WINDOW_MS) socket.data.typingWindow = { started: now, count: 0 };
+            if (++socket.data.typingWindow.count > TYPING_LIMIT) {
+                return acknowledge({ ok: false, error: "Typing events rate limited" });
+            }
+
+            try {
+                const group = await Group.findById(roomid).select("_id isPersonal participants");
+                if (!group) return acknowledge({ ok: false, error: "Room not found" });
+                if (!canAccessRoom(group, userId)) {
+                    if (socket.data.roomid === roomid) {
+                        await removeFromRoom(io, socket);
+                        await socket.leave(roomid);
+                        socket.data.roomid = null;
+                    }
+                    return acknowledge({ ok: false, error: "Not authorized to access this room" });
+                }
+                if (socket.data.roomid !== roomid) {
+                    return acknowledge({ ok: false, error: "Join this room before typing" });
+                }
+                socket.data.isTyping = true;
+                await publishTyping(roomid, userId, user.displayName, true);
+                return acknowledge({ ok: true });
+            } catch (error) {
+                console.error(JSON.stringify({ level: "error", event: "typing_check_failed", error: error.message }));
+                return acknowledge({ ok: false, error: "Unable to update typing status" });
             }
         });
 
@@ -125,6 +194,10 @@ module.exports = (io) => {
                     requestId,
                     createdAt: new Date().toISOString(),
                 });
+                if (socket.data.isTyping) {
+                    socket.data.isTyping = false;
+                    await publishTyping(roomid, userId, user.displayName, false);
+                }
                 acknowledge({ ok: true, requestId, queued: true });
             } catch (error) {
                 console.error(JSON.stringify({ level: "error", event: "message_publish_failed", error: error.message }));
@@ -143,6 +216,28 @@ module.exports = (io) => {
     });
 
     sub.on("message", async (channel, serialized) => {
+        if (channel.startsWith("typing:")) {
+            try {
+                const data = JSON.parse(serialized);
+                const roomid = channel.slice("typing:".length);
+                if (!data || data.roomid !== roomid || !mongoose.isValidObjectId(roomid)
+                    || typeof data.senderId !== "string" || !data.senderId.trim()
+                    || typeof data.sender !== "string" || !data.sender.trim()
+                    || typeof data.isTyping !== "boolean") {
+                    throw new Error("Invalid Redis typing payload");
+                }
+                io.to(roomid).emit("user_typing", {
+                    roomid: data.roomid,
+                    senderId: data.senderId,
+                    sender: data.sender.slice(0, 64),
+                    isTyping: data.isTyping,
+                });
+            } catch (error) {
+                console.error(JSON.stringify({ level: "error", event: "typing_event_invalid", channel, error: error.message }));
+            }
+            return;
+        }
+
         let data;
         try {
             data = JSON.parse(serialized);

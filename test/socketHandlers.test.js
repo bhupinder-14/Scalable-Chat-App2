@@ -18,10 +18,16 @@ function createHarness(initialGroup) {
     const sub = new EventEmitter();
     sub.subscribe = async () => 1;
     sub.unsubscribe = async () => 0;
+    const pub = {
+        async publish(channel, payload) {
+            sub.emit("message", channel, payload);
+            return 1;
+        },
+    };
     const published = [];
     const kafka = { async produceMessage(data) { published.push(data); } };
     const mocks = {
-        [redisPath]: { pub: {}, sub },
+        [redisPath]: { pub, sub },
         [groupPath]: { findById: (id) => ({ select: async () => String(id) === String(group?._id) ? group : null }) },
         [kafkaPath]: kafka,
     };
@@ -139,6 +145,80 @@ test("socket send rechecks private membership after a room has been joined", asy
         const result = await emitAck(bob, "new_msg", { roomid: ROOM, message: "membership changed" });
         assert.deepEqual(result, { ok: false, error: "Not authorized to access this room" });
         assert.equal(harness.published.length, 0);
+    } finally {
+        await harness.cleanup();
+    }
+});
+
+test("typing indicator broadcasts authorized events and blocks outsiders or revoked members", async () => {
+    const harness = createHarness({ _id: ROOM, isPersonal: true, participants: [ALICE, BOB] });
+    try {
+        const alice = harness.connect("socket-a", ALICE, "Asha");
+        const bob = harness.connect("socket-b", BOB, "Ravi");
+        const outsider = harness.connect("socket-c", OUTSIDER, "Guest");
+        assert.deepEqual(await emitAck(alice, "join_room", { roomid: ROOM }), { ok: true });
+        assert.deepEqual(await emitAck(bob, "join_room", { roomid: ROOM }), { ok: true });
+
+        assert.deepEqual(await emitAck(outsider, "typing", { roomid: ROOM, isTyping: true }), {
+            ok: false,
+            error: "Join this room before typing",
+        });
+
+        assert.deepEqual(await emitAck(alice, "typing", { roomid: ROOM, isTyping: true }), { ok: true });
+        await new Promise(setImmediate);
+        assert.ok(harness.broadcasts.some((entry) =>
+            entry.room === ROOM
+            && entry.event === "user_typing"
+            && entry.data.senderId === ALICE
+            && entry.data.sender === "Asha"
+            && entry.data.isTyping === true
+        ));
+
+        harness.broadcasts.length = 0;
+        assert.deepEqual(await emitAck(alice, "typing", { roomid: ROOM, isTyping: false }), { ok: true });
+        await new Promise(setImmediate);
+        assert.ok(harness.broadcasts.some((entry) =>
+            entry.event === "user_typing" && entry.data.senderId === ALICE && entry.data.isTyping === false
+        ));
+
+        harness.broadcasts.length = 0;
+        harness.setGroup({ _id: ROOM, isPersonal: true, participants: [ALICE, OUTSIDER] });
+        assert.deepEqual(await emitAck(bob, "typing", { roomid: ROOM, isTyping: true }), {
+            ok: false,
+            error: "Not authorized to access this room",
+        });
+        await new Promise(setImmediate);
+        assert.ok(!harness.broadcasts.some((entry) => entry.event === "user_typing"));
+    } finally {
+        await harness.cleanup();
+    }
+});
+
+test("disconnecting or sending a message clears an active typing indicator", async () => {
+    const harness = createHarness({ _id: ROOM, isPersonal: false, participants: [] });
+    try {
+        const alice = harness.connect("socket-a", ALICE, "Asha");
+        const bob = harness.connect("socket-b", BOB, "Ravi");
+        assert.deepEqual(await emitAck(alice, "join_room", { roomid: ROOM }), { ok: true });
+        assert.deepEqual(await emitAck(bob, "join_room", { roomid: ROOM }), { ok: true });
+
+        assert.deepEqual(await emitAck(alice, "typing", { roomid: ROOM, isTyping: true }), { ok: true });
+        harness.broadcasts.length = 0;
+        const sendAck = await emitAck(alice, "new_msg", { roomid: ROOM, message: "sent!" });
+        assert.equal(sendAck.ok, true);
+        assert.equal(sendAck.queued, true);
+        await new Promise(setImmediate);
+        assert.ok(harness.broadcasts.some((entry) =>
+            entry.event === "user_typing" && entry.data.senderId === ALICE && entry.data.isTyping === false
+        ));
+
+        assert.deepEqual(await emitAck(bob, "typing", { roomid: ROOM, isTyping: true }), { ok: true });
+        harness.broadcasts.length = 0;
+        await bob.handlers.get("disconnect")();
+        await new Promise(setImmediate);
+        assert.ok(harness.broadcasts.some((entry) =>
+            entry.event === "user_typing" && entry.data.senderId === BOB && entry.data.isTyping === false
+        ));
     } finally {
         await harness.cleanup();
     }

@@ -3,14 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Join Group</title>
+    <title>Join Group · Scalable Chat</title>
     <link rel="stylesheet" href="/styles/join.css">
 </head>
 <body>
-    <h1>Enter Your Username</h1>
-    <form action="/chat/<%= roomid %>" method="GET">
-        <input type="text" name="user" placeholder="Enter your username" required>
-        <button type="submit">Join Group</button>
-    </form>
+    <main class="card">
+        <h1>Join Group</h1>
+        <p class="hint">Enter your username to continue into the room.</p>
+        <form action="/chat/<%= roomid %>" method="GET">
+            <input type="text" name="user" placeholder="Enter your username" required>
+            <button type="submit">Join Group</button>
+        </form>
+    </main>
 </body>
 </html>

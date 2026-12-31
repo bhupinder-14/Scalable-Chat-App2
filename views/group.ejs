@@ -3,17 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Create a Group</title>
+    <title>Create a Group · Scalable Chat</title>
     <link rel="stylesheet" href="/styles/groups.css">
 </head>
 <body>
-
-    <h1>Create a Group</h1>
-
-    <form id="group-form" action="/group" method="post">
-        <input type="text" name="name" placeholder="Enter Group Name" required>
-        <input type="submit" value="Create Group">
-    </form>
-
+    <main class="card">
+        <h1>Create a Group</h1>
+        <p class="hint">Start a new public room for anyone to join.</p>
+        <form id="group-form" action="/group" method="post">
+            <input type="text" name="name" placeholder="Enter group name" required maxlength="100">
+            <input type="submit" value="Create Group">
+        </form>
+    </main>
 </body>
 </html>

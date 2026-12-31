@@ -30,7 +30,7 @@ test("authentication page loads its dedicated stylesheet without changing dashbo
     assert.match(authCss, /\.auth-page h2[\s\S]*?color:\s*#333/);
     assert.match(authCss, /\.auth-page label[\s\S]*?color:\s*#333/);
     assert.match(authCss, /\.auth-page input[\s\S]*?border:/);
-    assert.match(authCss, /\.auth-page button[\s\S]*?background:\s*#007bff/);
+    assert.match(authCss, /\.auth-page button[\s\S]*?background:\s*#008069/);
     assert.match(authCss, /@media\s*\(max-width:\s*480px\)/);
 });
 

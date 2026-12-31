@@ -3,59 +3,106 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Groups</title>
+    <title>Chats · Scalable Chat</title>
     <link rel="stylesheet" href="/styles/homepage.css">
 </head>
 <body>
-    <h1>Groups Chat</h1>
-    <p>Signed in as <%= user.displayName %></p>
-    <form action="/auth/logout" method="POST"><button type="submit">Sign out</button></form>
-    <section class="home-section">
-        <h2>Start a direct conversation</h2>
-        <form action="/group/direct" method="POST" class="direct-form">
-            <label for="direct-user">Choose a registered user</label>
-            <select id="direct-user" name="username" required>
-                <option value="">Select a user</option>
-                <% users.forEach(person => { %><option value="<%= person.username %>"><%= person.displayName %> (@<%= person.username %>)</option><% }); %>
-            </select>
-            <button type="submit" <%= users.length ? "" : "disabled" %>>Open conversation</button>
-        </form>
-    </section>
-    <% if (conversations.length) { %>
-    <section class="home-section">
-        <h2>Your direct conversations</h2>
-        <ul>
-            <% conversations.forEach(conversation => {
-                const other = conversation.participants.find(person => String(person._id) !== String(user._id));
-            %>
-                <li><a href="/chat/<%= conversation._id %>"><%= other ? other.displayName : "Direct conversation" %></a></li>
-            <% }); %>
-        </ul>
-    </section>
-    <% } %>
-    <section class="home-section">
-    <h2>Create a group</h2>
-    <form action="/group" method="POST" id="create-group-form">
-        <input type="text" name="name" placeholder="Enter group name" required maxlength="100">
-        <button type="submit">Create Group</button>
-    </form>
-    </section>
-
-    <!-- Separator -->
-    <div class="separator">
-        <hr>
-        <h2>Public groups</h2>
-    </div>
-
-    <ul>
-        <% groups.forEach(group => { %>
-            <li>
-                <form action="/join" method="GET" class="group-join-form">
-                    <input type="hidden" name="roomid" value="<%= group._id %>">
-                    <button type="submit"><%= group.name %></button>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-dot" aria-hidden="true"></span>
+                <h1>Scalable Chat</h1>
+            </div>
+            <div class="user-bar">
+                <p class="signed-in">Signed in as <strong><%= user.displayName %></strong></p>
+                <form action="/auth/logout" method="POST">
+                    <button type="submit" class="btn-ghost">Sign out</button>
                 </form>
-            </li>
-        <% }); %>
-    </ul>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <aside class="panel panel-chats">
+                <section class="home-section">
+                    <h2>Start a direct chat</h2>
+                    <form action="/group/direct" method="POST" class="direct-form">
+                        <label for="direct-user" class="sr-only">Choose a registered user</label>
+                        <select id="direct-user" name="username" required>
+                            <option value="">Select a user…</option>
+                            <% users.forEach(person => { %>
+                                <option value="<%= person.username %>"><%= person.displayName %> (@<%= person.username %>)</option>
+                            <% }); %>
+                        </select>
+                        <button type="submit" <%= users.length ? "" : "disabled" %>>Open chat</button>
+                    </form>
+                </section>
+
+                <section class="home-section">
+                    <h2>Direct conversations</h2>
+                    <% if (conversations.length) { %>
+                        <ul class="chat-list">
+                            <% conversations.forEach(conversation => {
+                                const other = conversation.participants.find(person => String(person._id) !== String(user._id));
+                            %>
+                                <li>
+                                    <a href="/chat/<%= conversation._id %>" class="chat-row">
+                                        <span class="avatar avatar-dm" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                                                <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                                            </svg>
+                                        </span>
+                                        <span class="row-text">
+                                            <span class="row-title"><%= other ? other.displayName : "Direct conversation" %></span>
+                                            <span class="row-sub">Direct message</span>
+                                        </span>
+                                        <span class="row-chevron" aria-hidden="true">›</span>
+                                    </a>
+                                </li>
+                            <% }); %>
+                        </ul>
+                    <% } else { %>
+                        <p class="empty-state">No direct conversations yet. Pick someone above to start chatting.</p>
+                    <% } %>
+                </section>
+            </aside>
+
+            <section class="panel panel-groups">
+                <section class="home-section">
+                    <h2>Create a group</h2>
+                    <form action="/group" method="POST" id="create-group-form">
+                        <input type="text" name="name" placeholder="New group name…" required maxlength="100">
+                        <button type="submit">Create group</button>
+                    </form>
+                </section>
+
+                <div class="separator">
+                    <h2>Public groups</h2>
+                    <span class="count-badge"><%= groups.length %></span>
+                </div>
+
+                <% if (groups.length) { %>
+                    <ul class="group-list">
+                        <% groups.forEach(group => { %>
+                            <li>
+                                <form action="/join" method="GET" class="group-join-form">
+                                    <input type="hidden" name="roomid" value="<%= group._id %>">
+                                    <button type="submit" class="group-row">
+                                        <span class="avatar avatar-group" aria-hidden="true">#</span>
+                                        <span class="row-text">
+                                            <span class="row-title"><%= group.name %></span>
+                                            <span class="row-sub">Tap to enter room</span>
+                                        </span>
+                                        <span class="join-pill">Open</span>
+                                    </button>
+                                </form>
+                            </li>
+                        <% }); %>
+                    </ul>
+                <% } else { %>
+                    <p class="empty-state">No public groups yet. Create the first one above.</p>
+                <% } %>
+            </section>
+        </main>
+    </div>
 </body>
 </html>
