@@ -11,6 +11,17 @@ An Express and Socket.IO chat app with private conversations, public rooms and t
 
 Search rooms and direct conversations, see who is online, and type across multiple lines. Drafts stay in the current browser tab. On reconnect, the client merges the most recent 500 saved messages with live events by ID. The inbox is refreshed on page navigation. A saved message confirms persistence, not a recipient read receipt.
 
+## See it in action
+
+<p align="center">
+  <img src="docs/sign-in.png" width="70%" alt="Relay sign-in screen">
+  <img src="docs/mobile.png" width="22%" alt="Mobile direct chat with a saved message">
+</p>
+
+[Desktop chat screenshot](docs/desktop.png) · [Full CI run](https://github.com/bhupinder-14/Scalable-Chat-App/actions/runs/53002247138) · [Mirror CI run](https://github.com/bhupinder-14/Scalable-Chat-App2/actions/runs/53002235092)
+
+The browser screenshots use disposable test accounts. The linked runs cover 45 automated tests, Kafka → MongoDB → Redis delivery, two web processes exchanging private messages, and Chromium checks at desktop and mobile sizes. The test denies a third account access to the conversation. This demonstrates fanout across two processes on one machine. It does not measure capacity or high availability.
+
 ## Prerequisites
 
 - Docker Desktop with the Linux container engine and Docker Compose v2.
