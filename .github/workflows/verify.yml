@@ -23,7 +23,7 @@ jobs:
       - name: Verify Kafka, persistence, Redis and private rooms
         run: |
           docker compose --env-file .env.local exec -T web npm run test:local
-          docker compose --env-file .env.local exec -T web node scripts/room-authorization-integration.js
+          docker compose --env-file .env.local exec -T web node scripts/two-node-smoke.js
       - name: Test desktop and mobile chat in both profiles
         run: |
           python -m pip install playwright==1.56.0
@@ -34,6 +34,11 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry-connrefused --retry 10 --retry-delay 1 http://localhost:3311/health/ready
           CHAT_TEST_PORT=3311 python scripts/browser-smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-ui
+          path: tmp/screens/*.png
+          retention-days: 7
       - if: failure()
         run: docker compose --env-file .env.local ps
       - if: always()

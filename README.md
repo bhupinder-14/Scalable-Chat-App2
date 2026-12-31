@@ -101,6 +101,8 @@ docker compose --env-file .env.local exec web node scripts/room-authorization-in
 
 It creates temporary test users, rooms, and three uniquely identified chat records; tests authorized/unauthorized HTTP requests and independent authenticated Socket.IO polling sessions; and verifies Kafka→MongoDB→Redis status delivery. It removes only its exact test users, rooms, and chat records. Kafka retains the three test events under its normal topic retention policy; the script does not reset offsets or delete Kafka data.
 
+To test cross-instance delivery, run `docker compose --env-file .env.local exec web node scripts/two-node-smoke.js`. This starts a second web process on an internal port, places the two participants on different servers, and checks typing plus message delivery in both directions. It does not test shared presence or load balancing.
+
 After the Compose stack is healthy, run the real-service smoke test:
 
 ```powershell

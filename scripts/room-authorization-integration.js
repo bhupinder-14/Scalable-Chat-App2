@@ -124,6 +124,8 @@ async function main() {
         createdGroupIds.push(publicRoom._id);
 
         const baseUrl = `http://127.0.0.1:${Number(process.env.PORT) || 3001}`;
+        const peerUrl = process.argv.includes("--peer")
+            ? `http://127.0.0.1:${(Number(process.env.PORT) || 3001) + 10}` : baseUrl;
         const cookieFor = (user) => `chat_session=${createToken(String(user._id), user.sessionVersion || 0)}`;
         const roomId = String(privateRoom._id);
         const allowedHistory = await fetch(`${baseUrl}/chat/${roomId}`, { headers: { Cookie: cookieFor(alice) } });
@@ -134,7 +136,7 @@ async function main() {
         assert.equal(deniedJoin.status, 403);
 
         for (const user of users) {
-            const socket = new PollingSocket(baseUrl, user);
+            const socket = new PollingSocket(user === bob ? peerUrl : baseUrl, user);
             await socket.connect();
             clients.push(socket);
         }
@@ -151,6 +153,9 @@ async function main() {
         });
         assert.deepEqual(await outsiderSocket.emitAck("join_room", { roomid: String(publicRoom._id) }), { ok: true });
 
+        assert.deepEqual(await aliceSocket.emitAck("typing", { roomid: roomId, isTyping: true }), { ok: true });
+        await bobSocket.waitForEvent("user_typing", event => event.senderId === String(alice._id) && event.isTyping);
+
         for (const [socket, room, message] of [
             [aliceSocket, privateRoom, "private sender A"],
             [bobSocket, privateRoom, "private sender B"],
@@ -161,6 +166,12 @@ async function main() {
             const acknowledgement = await socket.emitAck("new_msg", { roomid: String(room._id), message, requestId });
             assert.deepEqual(acknowledgement, { ok: true, requestId, queued: true });
             await socket.waitForEvent("message_status", (event) => event?.requestId === requestId && event.ok === true);
+            if (room === privateRoom) {
+                const receiver = socket === aliceSocket ? bobSocket : aliceSocket;
+                const delivered = await receiver.waitForEvent("msg_rcvd", event => event.messageId === requestId);
+                assert.equal(delivered.message, message);
+                assert.equal(delivered.roomid, roomId);
+            }
             await waitForMessage(requestId);
         }
 
