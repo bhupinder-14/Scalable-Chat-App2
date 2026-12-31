@@ -1,83 +1,52 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign in · Scalable Chat</title>
-    <link rel="stylesheet" href="/styles/auth.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay · Scalable Chat</title>
+  <link rel="stylesheet" href="/styles/base.css">
+  <link rel="stylesheet" href="/styles/auth.css">
 </head>
 <body class="auth-page">
-    <main>
-        <header class="auth-brand">
-            <span class="brand-badge" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-                    <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
-                </svg>
-            </span>
-            <div>
-                <h1>Scalable Chat</h1>
-                <p class="subtitle">Real-time messaging, fast and simple</p>
-            </div>
-        </header>
-
+  <main>
+    <div class="intro">
+      <%- include('partials/brand') %>
+      <div>
+        <%- include('partials/art') %>
+        <h1>A room for every<br>conversation.</h1>
+        <p>Bring a group together or message someone directly.</p>
+      </div>
+    </div>
+    <div class="access">
+      <div>
         <% if (error) { %><p role="alert"><%= error %></p><% } %>
-
-        <div class="auth-grid">
-            <section>
-                <h2>Sign in</h2>
-                <form action="/auth/login" method="POST">
-                    <label>Username <input name="username" autocomplete="username" placeholder="your_username" required maxlength="32"></label>
-                    <div class="field">
-                        <label for="login-password">Password</label>
-                        <div class="password-field">
-                            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="128">
-                            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" title="Show password">
-                                <svg class="icon-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                                    <circle cx="12" cy="12" r="3"/>
-                                </svg>
-                                <svg class="icon-eye-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
-                                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-                                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-                                    <line x1="2" y1="2" x2="22" y2="22"/>
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-                    <button type="submit">Sign in</button>
-                </form>
-            </section>
-
-            <section>
-                <h2>Create account</h2>
-                <form action="/auth/register" method="POST">
-                    <label>Display name <input name="displayName" placeholder="How others see you" required maxlength="32"></label>
-                    <label>Username <input name="username" autocomplete="username" placeholder="letters, numbers, _" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+"></label>
-                    <div class="field">
-                        <label for="register-password">Password</label>
-                        <div class="password-field">
-                            <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="At least 12 characters" required minlength="12" maxlength="128">
-                            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" title="Show password">
-                                <svg class="icon-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                                    <circle cx="12" cy="12" r="3"/>
-                                </svg>
-                                <svg class="icon-eye-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
-                                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-                                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-                                    <line x1="2" y1="2" x2="22" y2="22"/>
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-                    <button type="submit">Create account</button>
-                </form>
-            </section>
-        </div>
-    </main>
-
-    <script src="/scripts/auth.js"></script>
+        <% for (const register of [false, true]) { %>
+        <section id="<%= register ? 'register' : 'login' %>" <%= Boolean(locals.registering) === register ? '' : 'hidden' %>>
+          <h2><%= register ? 'Create an account' : 'Welcome back' %></h2>
+          <p><%= register ? 'Your name and username will be visible to members.' : 'Sign in to pick up where you left off.' %></p>
+          <form action="/auth/<%= register ? 'register' : 'login' %>" method="POST">
+            <% if (register) { %>
+            <label>Display name<input name="displayName" autocomplete="nickname" placeholder="Your name" required maxlength="32"></label>
+            <% } %>
+            <label>Username<input name="username" autocomplete="username" placeholder="<%= register ? 'Letters, numbers and underscores' : 'Your username' %>" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+"></label>
+            <label>Password
+              <span class="password-field">
+                <input name="password" type="password" autocomplete="<%= register ? 'new' : 'current' %>-password" placeholder="<%= register ? 'At least 12 characters' : 'Your password' %>" required minlength="<%= register ? 12 : 1 %>" maxlength="128">
+                <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+                </button>
+              </span>
+            </label>
+            <button class="primary"><%= register ? 'Create account' : 'Sign in' %> <span aria-hidden="true">→</span></button>
+          </form>
+          <p class="switch"><%= register ? 'Already a member?' : 'New to Relay?' %>
+            <button type="button" data-switch="<%= register ? 'login' : 'register' %>"><%= register ? 'Sign in' : 'Create account' %></button>
+          </p>
+        </section>
+        <% } %>
+      </div>
+    </div>
+  </main>
+  <script src="/scripts/auth.js"></script>
 </body>
 </html>

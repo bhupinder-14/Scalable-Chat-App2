@@ -1,4 +1,4 @@
-# Local architecture
+# Distributed profile
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,10 @@ flowchart LR
 3. `worker.js` consumes `Chats`. `kafka/messagePipeline.js` validates the record, performs a MongoDB upsert keyed by `messageId`, then publishes the saved message to `room:<roomid>` in Redis.
 4. Each web process subscribed to that room broadcasts to its local Socket.IO room and returns persistence status to the originating socket.
 
+## Free hosted profile
+
+Set DELIVERY_MODE=direct to run one web process. The server calls the same persistence function as the Kafka worker and emits to local sockets after the MongoDB upsert. No Redis client, broker or worker is started. Reconnects read authorized recent history from MongoDB.
+
 ## Deployment boundary
 
-The local Compose stack runs one web process and one worker. Room membership and presence remain process-local; horizontal web replicas need a Socket.IO Redis adapter and shared presence design. Deployment notes remain in `DEPLOYMENT.md` and `PRE_DEPLOYMENT_ACCEPTANCE.md`; this diagram does not claim multi-instance readiness.
+The local Compose stack runs one web process and one worker. The Redis channel carries messages and typing across subscribers. Presence, live session revocation and rate limits are local to a process. See [deployment notes](DEPLOYMENT.md) for the remaining work before adding replicas.

@@ -1,9 +1,7 @@
-# Recruiter demo checklist
+# Two-minute demo
 
-1. Start with `docker compose up --build -d`; confirm web, worker, Kafka, Redis, and MongoDB are healthy.
-2. Open two independent browser sessions, register distinct accounts, and sign in.
-3. Start a direct conversation and send a message; confirm it appears in both sessions and reports saved.
-4. Create a public group, join it from the other account, and exchange messages live.
-5. Refresh the chat and show MongoDB-backed history remains.
-6. Point out `message_enqueued` and `message_persisted` logs; optionally show Kafka records and Redis room channels.
-7. Explain the design: Kafka buffers accepted work, the idempotent Mongo upsert avoids duplicate records, and Redis Pub/Sub carries live room events. Multi-instance presence/Socket.IO adapter work remains future scope.
+1. Open a regular window and a private window. Register two different test accounts with disposable passwords. Start a direct message by username. Refresh the second inbox to see the new thread.
+2. Type a message and show the typing indicator and member count. Send it and check **Saved** in the sending window. Refresh both windows to show persisted history.
+3. Create a public room and explain that everyone with an account can read it. Try the inbox filter. On mobile, use the back arrow to return to the inbox.
+4. In a local Compose demo, stop just the worker with `docker compose --env-file .env.local stop worker`. Send a short message. Show that broker acceptance and a saved message are different states. Restart it promptly with `docker compose --env-file .env.local start worker`. Show the saved record and the matching message ID in web and worker logs. A delayed acknowledgement can produce a retry prompt. Retrying the same text in this tab reuses its ID.
+5. Explain why the free single-instance demo writes directly to MongoDB. Show the full architecture and tests on GitHub. Avoid publishing raw logs, passwords or conversation contents.

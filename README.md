@@ -1,15 +1,24 @@
-# Scalable Chat Application
+# Relay · Scalable Real-Time Chat
 
-A local-first chat application built with Node.js, Express, Socket.IO, MongoDB, Redis Pub/Sub, and Kafka. Docker Compose starts the full stack, including a separate Kafka persistence worker. Deployment planning remains available in [DEPLOYMENT.md](DEPLOYMENT.md) and [PRE_DEPLOYMENT_ACCEPTANCE.md](PRE_DEPLOYMENT_ACCEPTANCE.md).
+An Express and Socket.IO chat app with private conversations, public rooms and two message delivery profiles. The same UI shows when a connection drops and when a message has reached storage.
+
+| Profile | Message path | Purpose |
+| --- | --- | --- |
+| Docker Compose (default) | Socket.IO → Kafka → worker → MongoDB → Redis Pub/Sub → web sockets | Test replay, outage recovery and room fanout |
+| Render Free | Socket.IO → MongoDB → local sockets | Share a single-instance demo with durable history |
+
+[Architecture](ARCHITECTURE.md) · [Two-minute walkthrough](DEMO_CHECKLIST.md) · [Hosting and frontend tradeoffs](DEPLOYMENT.md)
+
+Search rooms and direct conversations, see who is online, and type across multiple lines. Drafts stay in the current browser tab. On reconnect, the client merges the most recent 500 saved messages with live events by ID. The inbox is refreshed on page navigation. A saved message confirms persistence, not a recipient read receipt.
 
 ## Prerequisites
 
 - Docker Desktop with the Linux container engine and Docker Compose v2.
 - A modern browser for the two-session demo.
-- Node.js 20+ and npm only if running automated tests on the host.
+- Node.js 22+ and npm only if running automated tests on the host.
 - At least 4 GB available memory for the local services.
 
-No paid hosting, cloud account, or GitHub access is needed.
+No cloud account is needed for the local demo.
 
 ## Start locally
 
@@ -23,7 +32,7 @@ Then start the local services:
 
 ```powershell
 docker compose --env-file .env.local up --build -d
-docker compose ps
+docker compose --env-file .env.local ps
 ```
 
 Wait for `mongo`, `redis`, `kafka`, and `web` to report healthy. The `worker` should remain running. Open [http://localhost:3001](http://localhost:3001), create two accounts, and sign in from two independent browser sessions. The first startup downloads images and builds the Node image.
@@ -31,16 +40,16 @@ Wait for `mongo`, `redis`, `kafka`, and `web` to report healthy. The `worker` sh
 Follow logs:
 
 ```powershell
-docker compose logs -f web worker
+docker compose --env-file .env.local logs -f web worker
 ```
 
 Stop while preserving MongoDB data:
 
 ```powershell
-docker compose down
+docker compose --env-file .env.local down
 ```
 
-`docker compose down -v` deletes the local database volume and all account/message data.
+`docker compose --env-file .env.local down -v` deletes the local database volume and all account/message data.
 
 ## Features
 
@@ -53,9 +62,9 @@ docker compose down
 - Redis Pub/Sub fanout from the persistence worker to connected app instances.
 - `/health/live` and `/health/ready` web health endpoints, plus worker `/health/live` and `/health/ready` on the Docker-only network at port 3002.
 
-## Architecture and message flow
+## Architecture and message flow in Compose
 
-The browser connects to Express/Socket.IO. After identity, room access and input checks, the server writes the message to Kafka. A worker consumes the record, persists it idempotently to MongoDB, then publishes it to a Redis room channel. Web processes subscribed to that channel broadcast to their local Socket.IO room. The browser reports “Message saved” after the persistence worker's Redis event returns the status.
+The browser connects to Express/Socket.IO. After identity, room access and input checks, the server writes the message to Kafka. A worker consumes the record, persists it idempotently to MongoDB, then publishes it to a Redis room channel. Web processes subscribed to that channel broadcast to their local Socket.IO room. The browser reports “Saved” after the persistence worker's Redis event returns the status.
 
 ### Worker recovery and delivery guarantees
 
@@ -66,7 +75,7 @@ Processing is **at least once**, not exactly once. MongoDB upserts by unique `me
 Check worker readiness without exposing port 3002 on the host:
 
 ```powershell
-docker compose exec worker node -e "fetch('http://127.0.0.1:3002/health/ready').then(async r=>{console.log(r.status);console.log(await r.text())})"
+docker compose --env-file .env.local exec worker node -e "fetch('http://127.0.0.1:3002/health/ready').then(async r=>{console.log(r.status);console.log(await r.text())})"
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a diagram and [DEMO_CHECKLIST.md](DEMO_CHECKLIST.md) for the recruiter walkthrough.
@@ -95,7 +104,7 @@ It creates temporary test users, rooms, and three uniquely identified chat recor
 After the Compose stack is healthy, run the real-service smoke test:
 
 ```powershell
-docker compose exec web npm run test:local
+docker compose --env-file .env.local exec web npm run test:local
 ```
 
 It sends a unique record through the Kafka broker, waits for the worker's Redis Pub/Sub event, verifies one matching MongoDB document, and removes that smoke-test document. The real-service smoke test is separate from `npm test` and requires all Compose services, including the worker, to be running.
@@ -104,49 +113,53 @@ It sends a unique record through the Kafka broker, waits for the worker's Redis 
 
 ```powershell
 Invoke-RestMethod http://localhost:3001/health/ready
-docker compose ps
+docker compose --env-file .env.local ps
 ```
 
 Inspect Kafka records after sending a message:
 
 ```powershell
-docker compose exec kafka kafka-console-consumer --bootstrap-server kafka:29092 --topic Chats --from-beginning --max-messages 1
+docker compose --env-file .env.local exec kafka kafka-console-consumer --bootstrap-server kafka:29092 --topic Chats --from-beginning --max-messages 1
 ```
 
 Inspect MongoDB message metadata:
 
 ```powershell
-docker compose exec mongo mongosh scalable_chat --quiet --eval "db.chats.find({}, {messageId:1, roomid:1, sender:1, content:1, createdAt:1}).sort({_id:-1}).limit(5).forEach(printjson)"
+docker compose --env-file .env.local exec mongo mongosh scalable_chat --quiet --eval "db.chats.find({}, {messageId:1, roomid:1, sender:1, content:1, createdAt:1}).sort({_id:-1}).limit(5).forEach(printjson)"
 ```
 
 See active Redis room subscriptions with a chat page open:
 
 ```powershell
-docker compose exec redis redis-cli PUBSUB CHANNELS "room:*"
+docker compose --env-file .env.local exec redis redis-cli PUBSUB CHANNELS "room:*"
 ```
 
-For a local-only view of Redis Pub/Sub traffic, run `docker compose exec redis redis-cli MONITOR` in another terminal and send a message. This prints payloads; do not share that output publicly.
+For a local-only view of Redis Pub/Sub traffic, run `docker compose --env-file .env.local exec redis redis-cli MONITOR` in another terminal and send a message. This prints payloads; do not share that output publicly.
 
 Expect `message_enqueued` in web logs and `message_persisted` in worker logs. Kafka records demonstrate broker acceptance; MongoDB documents demonstrate persistence; Redis monitoring demonstrates channel publication.
 
 ## Troubleshooting
 
 - **Docker command missing:** install/start Docker Desktop with its Linux container engine, then reopen PowerShell.
-- **Services still starting:** Kafka takes longer on a cold start. Check `docker compose ps` and `docker compose logs kafka worker web`.
+- **Services still starting:** Kafka takes longer on a cold start. Check `docker compose --env-file .env.local ps` and `docker compose --env-file .env.local logs kafka worker web`.
 - **`SESSION_SECRET` missing:** ensure `.env.local` exists and contains a generated random secret of 32+ characters. Never commit `.env.local`.
 - **Port conflict:** stop other local services using ports 3001, 27017, 6379, or 9092.
-- **Readiness fails:** inspect `docker compose logs web worker mongo redis kafka`.
+- **Readiness fails:** inspect `docker compose --env-file .env.local logs web worker mongo redis kafka`.
 - **Message stays queued:** check worker and Kafka logs. UI reports saved only after Mongo persistence and Redis publish.
-- **Worker is unhealthy:** inspect `docker compose logs worker`. A transient MongoDB/Redis outage should recover automatically; a malformed/permanent Kafka record blocks its partition and requires operator investigation because there is no DLQ.
+- **Worker is unhealthy:** inspect `docker compose --env-file .env.local logs worker`. A transient MongoDB/Redis outage should recover automatically; a malformed/permanent Kafka record blocks its partition and requires operator investigation because there is no DLQ.
 - **Other browser does not update:** ensure both sessions joined the same room and check Redis subscriptions; refresh loads saved Mongo history.
 - **Direct chat is unavailable:** register the other account first; the chooser lists existing accounts.
 - **Cookie problems:** use `http://localhost:3001` consistently and clear local site data after changing the secret.
-- **Reset all demo data:** `docker compose down -v` removes the Mongo volume and all local accounts/messages.
+- **Reset all demo data:** `docker compose --env-file .env.local down -v` removes the Mongo volume and all local accounts/messages.
 
 ## Configuration and deployment notes
 
 `MONGODB_TARGET=local` is explicit in Compose for both `web` and `worker`. Both read `LOCAL_DB_URL=mongodb://mongo:27017/scalable_chat` from `.env.local`; the application rejects an unset or unsupported target and rejects non-local hosts for the local target. `DB_URL` remains the separate Atlas setting and is selected only with the explicit `MONGODB_TARGET=atlas` choice. Compose does not load `.env`, so Atlas credentials are not passed into the containers. `.env.local` is ignored by Git; `.env.local.example` is the portable template.
 
-The named `mongo-data` volume persists local MongoDB data across ordinary restarts and `docker compose down`. Do not use `docker compose down -v` unless intentionally deleting all local data. The app listens on port 3001. Deployment preparation is preserved in `DEPLOYMENT.md` and `PRE_DEPLOYMENT_ACCEPTANCE.md`; this local workflow creates no hosted resources and pushes nothing.
+The named `mongo-data` volume persists local MongoDB data across ordinary restarts and `docker compose --env-file .env.local down`. Do not use `docker compose --env-file .env.local down -v` unless intentionally deleting all local data. The app listens on port 3001. See [deployment options](DEPLOYMENT.md). PRE_DEPLOYMENT_ACCEPTANCE.md and project-knowledge are historical notes on the original implementation.
 
 Local Compose ports are bound to `127.0.0.1`; the app and infrastructure still communicate over Docker's internal network. Express does not trust forwarded headers by default. For a deployment behind a known reverse proxy, set `TRUST_PROXY` explicitly to a trusted hop count or proxy address/range; avoid `true` unless every forwarding header is controlled by that proxy.
+
+## Keeping both resume links current
+
+Use [Scalable-Chat-App](https://github.com/bhupinder-14/Scalable-Chat-App) for development and [Scalable-Chat-App2](https://github.com/bhupinder-14/Scalable-Chat-App2) as a mirror. After reviewing and testing changes on main, run `npm run publish:both` in a clean authenticated checkout. The script checks both remote histories, pushes without force and verifies the resulting trees. If either remote has independent changes it stops for review. Publishing is manual.

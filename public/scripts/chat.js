@@ -3,12 +3,11 @@ const input = document.getElementById("chat_box");
 const messages = document.getElementById("messages");
 const sendBtn = document.getElementById("send");
 const onlineUsersList = document.getElementById("online_users");
-const status = document.getElementById("send-status");
+const connection = document.getElementById("send-status");
 const typingIndicator = document.getElementById("typing-indicator");
 const typingText = document.getElementById("typing-text");
 const main = document.getElementById("main-container");
 const roomid = main.dataset.roomid;
-const user = main.dataset.user;
 const userId = main.dataset.userId;
 const pending = new Map();
 const displayedMessageIds = new Set(Array.from(messages.querySelectorAll("[data-message-id]"), (node) => node.dataset.messageId));
@@ -95,74 +94,192 @@ function handleTypingInput() {
     stopTypingTimer = setTimeout(stopTyping, TYPING_IDLE_MS);
 }
 
+
+const delivery = document.getElementById("delivery");
+const jump = document.getElementById("jump");
+const count = document.getElementById("count");
+const draftKey = "relay:draft:" + userId + ":" + roomid;
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+
+function formatTime(node) {
+    if (!node.dateTime) return;
+    const value = new Date(node.dateTime);
+    if (Number.isNaN(value.getTime())) return;
+    const today = value.toDateString() === new Date().toDateString();
+    node.textContent = (today ? "" : date.format(value) + " · ") + clock.format(value);
+    node.title = value.toLocaleString();
+}
+
+function resize() {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+    sendBtn.disabled = !roomJoined || !input.value.trim() || pending.size > 0;
+}
+
+function saveDraft() {
+    try {
+        if (input.value) sessionStorage.setItem(draftKey, input.value);
+        else sessionStorage.removeItem(draftKey);
+    } catch { /* Browser storage is optional. */ }
+    resize();
+}
+
+function scrollDown() {
+    messages.scrollTop = messages.scrollHeight;
+    jump.hidden = true;
+}
+
+function atBottom() {
+    return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 70;
+}
+
+try { input.value = sessionStorage.getItem(draftKey) || ""; } catch {}
+resize();
+messages.querySelectorAll("time").forEach(formatTime);
+scrollDown();
+jump.addEventListener("click", scrollDown);
+messages.addEventListener("scroll", () => { if (atBottom()) jump.hidden = true; });
 sendBtn.addEventListener("click", sendMessage);
-input.addEventListener("input", handleTypingInput);
+input.addEventListener("input", () => {
+    saveDraft();
+    handleTypingInput();
+});
 input.addEventListener("blur", stopTyping);
-input.addEventListener("keypress", (event) => {
-    if (event.key === "Enter") sendMessage();
+input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendMessage();
+    }
 });
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) stopTyping();
 });
-window.addEventListener("pagehide", stopTyping);
+window.addEventListener("pagehide", () => {
+    stopTyping();
+    socket.disconnect();
+});
+window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
+});
+
+let retry = null;
+
+function finish(requestId, ok, error) {
+    const entry = pending.get(requestId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pending.delete(requestId);
+    retry = ok ? null : { message: entry.message, requestId };
+    if (ok && input.value.trim() === entry.message) input.value = "";
+    delivery.textContent = ok ? "✓ Saved" : error || "Save unconfirmed. Send again to retry.";
+    saveDraft();
+}
 
 function sendMessage() {
     const message = input.value.trim();
-    if (!message) return;
+    if (!roomJoined || !socket.connected || !message || pending.size) return;
     stopTyping();
-    const requestId = crypto.randomUUID();
-    pending.set(requestId, message);
-    socket.emit("new_msg", { message, roomid, requestId }, (result) => {
-        if (!result || !result.ok) {
-            pending.delete(requestId);
-            status.textContent = result?.error || "Message could not be sent";
-        } else if (pending.has(requestId)) {
-            status.textContent = "Message queued; saving…";
-        }
+    const requestId = retry?.message === message ? retry.requestId : crypto.randomUUID();
+    const entry = { message, timer: setTimeout(() => finish(requestId, false), 15000) };
+    pending.set(requestId, entry);
+    delivery.textContent = "Sending…";
+    resize();
+    socket.timeout(12000).emit("new_msg", { message, roomid, requestId }, (error, result) => {
+        if (pending.get(requestId) !== entry) return;
+        if (error || !result?.ok) finish(requestId, false, result?.error);
+        else delivery.textContent = result.queued ? "Queued · waiting for save…" : "Saving…";
     });
 }
 
-socket.on("message_status", (result) => {
-    const sentText = pending.get(result.requestId);
-    if (sentText === undefined) return;
-    pending.delete(result.requestId);
-    if (result.ok) {
-        if (input.value.trim() === sentText) input.value = "";
-        status.textContent = "Message saved";
-    } else {
-        status.textContent = "Message was not saved. Please try again.";
+socket.on("message_status", result => finish(result.requestId, result.ok));
+
+function showMessage(data) {
+    if (data.roomid !== roomid) return;
+    if (data.senderId) clearRemoteTyping(data.senderId);
+    const mine = data.senderId === userId;
+    if (mine && data.messageId) {
+        if (retry?.requestId === data.messageId && !pending.size) {
+            pending.set(data.messageId, retry);
+        }
+        finish(data.messageId, true);
     }
+    if (data.messageId && displayedMessageIds.has(data.messageId)) return;
+    if (data.messageId) displayedMessageIds.add(data.messageId);
+    const follow = atBottom() || mine;
+    const item = document.createElement("article");
+    item.className = mine ? "message self" : "message other";
+    if (data.messageId) item.dataset.messageId = data.messageId;
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const sender = document.createElement("b");
+    sender.textContent = mine ? "You" : data.sender;
+    const time = document.createElement("time");
+    time.dateTime = data.createdAt || "";
+    formatTime(time);
+    meta.append(sender, time);
+    const body = document.createElement("p");
+    body.textContent = data.message;
+    item.append(meta, body);
+    messages.append(item);
+    if (follow) scrollDown();
+    else jump.hidden = false;
+}
+
+// Subscribe first, then reconcile the latest history. Buffer live events while
+// reading so a late HTTP response cannot move older messages below new ones.
+let buffer = null;
+socket.on("msg_rcvd", data => {
+    if (buffer) buffer.push(data);
+    else showMessage(data);
 });
+
+async function catchUp() {
+    const queue = [];
+    buffer = queue;
+    try {
+        const response = await fetch("/chat/" + roomid + "/history", {
+            headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) throw new Error();
+        const history = await response.json();
+        if (buffer === queue) history.filter(item => item.messageId).forEach(showMessage);
+    } catch {
+        if (buffer === queue) delivery.textContent = "History sync failed. Refresh to try again.";
+    } finally {
+        if (buffer === queue) {
+            buffer = null;
+            queue.forEach(showMessage);
+        }
+    }
+}
 
 socket.on("connect", () => {
-    roomJoined = false;
-    status.textContent = "Connected";
-    socket.emit("join_room", { roomid }, (result) => {
-        if (result && result.ok) {
-            roomJoined = true;
-            sendBtn.disabled = false;
-        } else {
-            roomJoined = false;
-            sendBtn.disabled = true;
-            status.textContent = result?.error || "Unable to join room";
-        }
+    connection.textContent = "Joining…";
+    socket.timeout(10000).emit("join_room", { roomid }, (error, result) => {
+        if (!socket.connected) return;
+        roomJoined = !error && result?.ok;
+        connection.classList.toggle("ready", Boolean(roomJoined));
+        connection.textContent = roomJoined ? "Connected" : result?.error || "Join failed. Refresh to retry.";
+        resize();
+        if (roomJoined) catchUp();
     });
 });
-socket.on("disconnect", () => {
-    roomJoined = false;
-    isCurrentlyTyping = false;
-    lastTypingSentAt = 0;
-    if (stopTypingTimer) {
-        clearTimeout(stopTypingTimer);
-        stopTypingTimer = null;
-    }
-    clearAllRemoteTyping();
-    sendBtn.disabled = true;
-    status.textContent = "Disconnected. Reconnecting…";
-});
-socket.on("connect_error", (error) => { status.textContent = error.message; });
-socket.on("server_error", (message) => { status.textContent = message; });
 
+socket.on("disconnect", reason => {
+    roomJoined = false;
+    stopTyping();
+    clearAllRemoteTyping();
+    buffer = null;
+    onlineUsersList.replaceChildren();
+    count.textContent = "0";
+    connection.classList.remove("ready");
+    connection.textContent = reason === "io server disconnect" ? "Session closed. Reload to sign in." : "Reconnecting…";
+    resize();
+});
+
+socket.on("connect_error", error => { connection.textContent = error.message; });
+socket.on("server_error", message => { connection.textContent = message; });
 socket.on("user_typing", (data) => {
     if (!data || data.roomid !== roomid || !data.senderId || data.senderId === userId) return;
     if (data.isTyping) {
@@ -172,32 +289,14 @@ socket.on("user_typing", (data) => {
     }
 });
 
-socket.on("msg_rcvd", (data) => {
-    if (data.senderId) clearRemoteTyping(data.senderId);
-    if (data.messageId && displayedMessageIds.has(data.messageId)) return;
-    if (data.messageId) displayedMessageIds.add(data.messageId);
-    const item = document.createElement("div");
-    item.classList.add("message", data.senderId === userId ? "self" : "other");
-    if (data.messageId) item.dataset.messageId = data.messageId;
-    const sender = document.createElement("div");
-    sender.className = "sender";
-    sender.textContent = data.sender;
-    item.append(sender, document.createTextNode(data.message));
-    messages.appendChild(item);
-    messages.scrollTop = messages.scrollHeight;
-});
-
 socket.on("update_online_users", (users) => {
     onlineUsersList.replaceChildren();
+    count.textContent = users.length;
     for (const username of users.filter((name) => typeof name === "string" && name.trim())) {
         const item = document.createElement("li");
         item.textContent = username;
         onlineUsersList.appendChild(item);
     }
-});
-
-window.addEventListener("load", () => {
-    messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
 });
 
 socket.connect();

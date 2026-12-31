@@ -28,7 +28,11 @@ if (sessionSecret.length < 32) {
 }
 const { target: mongodbTarget, dbUrl } = resolveMongoTarget();
 
+const deliveryMode = process.env.DELIVERY_MODE || "kafka";
+if (!["kafka", "direct"].includes(deliveryMode)) throw new Error("Invalid DELIVERY_MODE");
+
 module.exports = {
+    deliveryMode,
     port: Number(process.env.PORT || 3001),
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     mongodbTarget,

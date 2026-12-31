@@ -1,64 +1,62 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><%= groupname %> · Scalable Chat</title>
-    <link rel="stylesheet" href="/styles/index.css">
-    <script src="/socket.io/socket.io.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= groupname %> · Relay</title>
+  <link rel="stylesheet" href="/styles/base.css">
+  <link rel="stylesheet" href="/styles/homepage.css">
+  <link rel="stylesheet" href="/styles/index.css">
+  <script src="/socket.io/socket.io.js"></script>
 </head>
 <body>
-    <div id="main-container" data-roomid="<%= roomid %>" data-user="<%= user %>" data-user-id="<%= userId %>">
-        <aside id="sidebar">
-            <div class="sidebar-header">
-                <a href="/" class="back-link" aria-label="Back to chats">← Chats</a>
-                <span class="me-pill" title="Signed in as <%= user %>"><%= user %></span>
-            </div>
-            <div class="sidebar-body">
-                <h3>Online Members</h3>
-                <ul id="online_users"></ul>
-            </div>
-        </aside>
-
-        <section id="chat-container">
-            <header class="chat-header">
-                <a href="/" class="back-link mobile-only" aria-label="Back to chats">←</a>
-                <div class="room-avatar" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                        <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
-                    </svg>
-                </div>
-                <div class="room-meta">
-                    <h1><%= groupname %></h1>
-                    <span id="send-status" role="status">Connecting…</span>
-                </div>
-            </header>
-
-            <div id="messages">
-                <% for (let i = 0; i < previousmsgs.length; i++) { %>
-                    <div class="message <%= String(previousmsgs[i].senderId) === userId ? 'self' : 'other' %>" data-message-id="<%= previousmsgs[i].messageId %>">
-                        <div class="sender"><%= previousmsgs[i].sender %></div>
-                        <%= previousmsgs[i].content %>
-                    </div>
-                <% } %>
-            </div>
-
-            <div id="typing-indicator" aria-live="polite" aria-atomic="true" hidden>
-                <div class="typing-bubble">
-                    <span id="typing-text"></span>
-                    <span class="typing-dots" aria-hidden="true">
-                        <span></span><span></span><span></span>
-                    </span>
-                </div>
-            </div>
-
-            <div id="input-container">
-                <input type="text" id="chat_box" placeholder="Type a message" maxlength="2000" autocomplete="off" />
-                <button id="send" type="button" disabled>Send</button>
-            </div>
-        </section>
-    </div>
-
-    <script src="/scripts/chat.js"></script>
+  <main class="shell room" id="main-container" data-roomid="<%= roomid %>" data-user="<%= user %>" data-user-id="<%= userId %>">
+    <%- include('partials/inbox', { ...directory, active:roomid }) %>
+    <section id="thread">
+      <header>
+        <a class="back icon" href="/group" aria-label="Back to chats">←</a>
+        <span class="tile"><%= locals.personal ? '@' : '#' %></span>
+        <div class="room-meta">
+          <h1 class="truncate" title="<%= groupname %>"><%= groupname %></h1>
+          <span id="send-status" role="status">Connecting…</span>
+        </div>
+        <button class="members" data-open="presence" aria-label="Show online members">
+          <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20q0-6 7-6t7 6M16 4q6 4 0 8m2 3q4 1 4 5"/></svg>
+          <span id="count">0</span> online
+        </button>
+      </header>
+      <div id="messages" role="log" aria-label="Messages">
+        <div class="room-start">
+          <b><%= locals.personal ? 'Direct message' : 'Public room' %></b>
+          <p><%= locals.personal ? 'Only the two of you can open this chat.' : 'Everyone with an account can read this conversation.' %></p>
+        </div>
+        <% for (const msg of previousmsgs) {
+          const mine = String(msg.senderId) === userId;
+        %>
+          <article class="message <%= mine ? 'self' : 'other' %>" data-message-id="<%= msg.messageId %>">
+            <div class="meta"><b><%= mine ? 'You' : msg.sender %></b><time datetime="<%= msg.createdAt ? new Date(msg.createdAt).toISOString() : '' %>"></time></div>
+            <p><%= msg.content %></p>
+          </article>
+        <% } %>
+      </div>
+      <button id="jump" hidden>New messages ↓</button>
+      <div class="bottom">
+        <div id="typing-indicator" role="status" hidden><span id="typing-text"></span>…</div>
+        <div class="composer">
+          <textarea rows="1" id="chat_box" aria-label="Message" placeholder="Write a message…" maxlength="2000"></textarea>
+          <button class="primary" id="send" type="button" disabled aria-label="Send message">
+            <svg viewBox="0 0 24 24"><path d="m3 3 19 9-19 9 3-9Z M6 12h8"/></svg>
+          </button>
+        </div>
+        <div class="help"><span id="delivery" role="status"></span><span>Enter to send · Shift + Enter for a new line</span></div>
+      </div>
+    </section>
+  </main>
+  <dialog id="presence" aria-labelledby="presence-title">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2 id="presence-title">Online in this chat</h2>
+    <ul id="online_users"></ul>
+  </dialog>
+  <script src="/scripts/chat.js"></script>
 </body>
 </html>

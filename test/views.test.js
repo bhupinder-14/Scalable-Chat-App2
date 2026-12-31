@@ -11,7 +11,7 @@ test("chat template escapes display data and loads only the external script", as
         roomid: "507f1f77bcf86cd799439011",
         user: "<img src=x onerror=alert(1)>",
         userId: "507f1f77bcf86cd799439012",
-        previousmsgs: [{ messageId: "test-id", senderId: "507f1f77bcf86cd799439012", sender: "<b>name</b>", content: "<svg onload=alert(1)>" }],
+        directory: {user: {displayName:"Demo"}, groups:[], conversations:[], users:[]}, previousmsgs: [{ messageId: "test-id", senderId: "507f1f77bcf86cd799439012", sender: "<b>name</b>", content: "<svg onload=alert(1)>" }],
     });
     assert.ok(!html.includes("<script>alert(1)</script>"));
     assert.ok(!html.includes("<img src=x onerror=alert(1)>"));
@@ -20,18 +20,26 @@ test("chat template escapes display data and loads only the external script", as
     assert.ok(!html.includes("<script>\n"));
 });
 
-test("authentication page loads its dedicated stylesheet without changing dashboard styling", () => {
-    const auth = fs.readFileSync(path.join(__dirname, "..", "views", "auth.ejs"), "utf8");
-    const home = fs.readFileSync(path.join(__dirname, "..", "views", "home.ejs"), "utf8");
-    const authCss = fs.readFileSync(path.join(__dirname, "..", "public", "styles", "auth.css"), "utf8");
-    assert.match(auth, /href="\/styles\/auth\.css"/);
-    assert.match(auth, /<body class="auth-page">/);
-    assert.match(home, /href="\/styles\/homepage\.css"/);
-    assert.match(authCss, /\.auth-page h2[\s\S]*?color:\s*#333/);
-    assert.match(authCss, /\.auth-page label[\s\S]*?color:\s*#333/);
-    assert.match(authCss, /\.auth-page input[\s\S]*?border:/);
-    assert.match(authCss, /\.auth-page button[\s\S]*?background:\s*#008069/);
-    assert.match(authCss, /@media\s*\(max-width:\s*480px\)/);
+test("registration errors keep the correct form visible and escape the alert", async () => {
+    const auth = path.join(__dirname, "..", "views", "auth.ejs");
+    const html = await ejs.renderFile(auth, { registering: true, error: "<b>taken</b>" });
+    assert.match(html, /id="register" *>/);
+    assert.match(html, /id="login" hidden/);
+    assert.match(html, /role="alert">&lt;b&gt;taken/);
+    assert.match(html, /autocomplete="new-password"/);
+    assert.match(html, /href="\/styles\/auth.css"/);
+});
+
+test("the directory escapes names and exposes accessible chat controls", async () => {
+    const home = path.join(__dirname, "..", "views", "home.ejs");
+    const html = await ejs.renderFile(home, {
+        groups: [{ _id: "1", name: "<script>evil()</script>" }],
+        conversations: [], users: [], user: { displayName: "Dev", username: "dev" },
+    });
+    assert.ok(!html.includes("<script>evil()"));
+    assert.match(html, /aria-label="Find a conversation"/);
+    assert.match(html, /aria-label="Create room"/);
+    assert.match(html, /href="\/chat\/1"/);
 });
 
 test("all EJS views compile with the data their routes provide", async () => {
@@ -41,7 +49,7 @@ test("all EJS views compile with the data their routes provide", async () => {
         ["home.ejs", { groups: [], conversations: [], users: [], user: { _id: "507f1f77bcf86cd799439012", displayName: "Demo" } }],
         ["join.ejs", { roomid: "507f1f77bcf86cd799439011" }],
         ["group.ejs", {}],
-        ["index.ejs", { groupname: "Demo", roomid: "507f1f77bcf86cd799439011", user: "Demo", userId: "507f1f77bcf86cd799439012", previousmsgs: [] }],
+        ["index.ejs", { groupname: "Demo", roomid: "507f1f77bcf86cd799439011", user: "Demo", userId: "507f1f77bcf86cd799439012", directory: {user: {displayName:"Demo"}, groups:[], conversations:[], users:[]}, previousmsgs: [] }],
     ];
     for (const [filename, data] of cases) {
         const output = await ejs.renderFile(path.join(views, filename), data);

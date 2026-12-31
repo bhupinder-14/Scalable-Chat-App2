@@ -1,78 +1,59 @@
-# Deployment planning notes — not approved or deployed
+# Hosting Relay
 
-> **Status update:** This remains preserved deployment planning, not a deployment instruction set. The current local implementation now runs Kafka through Compose and a worker; review the current `Dockerfile`, `docker-compose.yml`, and [README.md](README.md) before adapting these older deployment notes. No hosting resource or GitHub push was created.
+Deploy one copy from **bhupinder-14/Scalable-Chat-App**. The second repository is a source mirror. Both contain the same Dockerfile and Render Blueprint. Running two free web services would split live chats and consume a shared quota.
 
-## Recommended architecture
+## Free demo on Render and MongoDB Atlas
 
-| Component | Recommendation | Reason |
+This profile uses one Node process with Express, EJS, Socket.IO and Mongoose. The server saves to MongoDB before broadcasting to sockets in this process. The standard Docker Compose profile continues to use Kafka, a separate worker and Redis.
+
+1. Create a dedicated [Atlas free cluster](https://www.mongodb.com/docs/atlas/tutorial/deploy-free-tier-cluster/) in a demo project. Choose a nearby region such as Singapore. Use a new database user scoped to readWrite on **relay_demo** only. Keep real conversations and personal data out of this public demo.
+2. Use [Render's Blueprint flow](https://dashboard.render.com/blueprint/new?repo=https://github.com/bhupinder-14/Scalable-Chat-App) with **main**, or create one Docker Web Service with the values below. Use only one method. Confirm the plan is Free and review workspace usage and spending controls. Use a workspace without a payment method if you require a hard zero spend.
+3. Put the Atlas driver URI in the private DB_URL field. Include the database name before the question mark. Percent-encode credentials. Never put it in the repository, logs, images or sample files. The Blueprint generates a stable session secret.
+4. In the service's Connect menu, copy all outbound IP ranges for that region. Allow just those ranges in the dedicated Atlas project's network access list. Do not open the database to the entire internet. Retry the deploy if it started before network access was configured.
+5. Check the public HTTPS URL and /health/ready. Expect status ready with deliveryMode direct. Register demo accounts in separate browser profiles. Send a private message, refresh, then verify it survives a service restart. Check /health/live separately. A successful health check alone does not exercise messaging.
+6. Deploy subsequent verified commits manually from the primary repository. To roll back, redeploy the last working commit, keeping the database and session secret unchanged.
+
+| Setting | Value |
+| --- | --- |
+| Runtime, plan, region | Docker, Free, Singapore |
+| Health check | /health/ready |
+| NODE_ENV | production |
+| DELIVERY_MODE | direct |
+| MONGODB_TARGET | atlas |
+| DB_URL | private MongoDB URI ending in /relay_demo with driver options |
+| SESSION_SECRET | unique generated secret of at least 32 characters |
+| TRUST_PROXY | 1 for the Render proxy |
+| PORT and RENDER_EXTERNAL_URL | supplied by Render |
+| ALLOWED_ORIGINS | optional additional exact HTTPS origin for a custom domain |
+
+Use the default HTTPS host for both the pages and sockets. The cookie is Secure in production. A separate frontend origin also needs a deliberate change to the HTTP origin check and session handling.
+
+[Render Free](https://render.com/docs/free) can sleep after 15 idle minutes. A visit wakes it, usually in about a minute. The filesystem is ephemeral. The free hours are shared across the workspace and overage rules apply to bandwidth and build minutes. [Atlas Free](https://www.mongodb.com/docs/atlas/pause-terminate-cluster/) can pause after 30 days of inactivity and require manual resume. Test the link before interviews. Never use a synthetic keep-alive to defeat free-tier sleep.
+
+## Deployment choices
+
+| Option | When to choose it | Tradeoff |
 | --- | --- | --- |
-| Web app, Express, EJS, Socket.IO | Render paid Web Service (one instance) is a candidate | One deployable can serve the UI and persistent Socket.IO connection; this is not configured or approved. |
-| MongoDB | MongoDB Atlas is a candidate | Compatible with Mongoose. The free shared tier has storage, transfer, and feature limits and is not an uptime/SLA tier. |
-| Redis | Upstash Redis is a candidate | Compatible with ioredis. The free plan has usage limits; verify the current limits before use. |
-| Kafka | The local implementation now uses a producer, separate worker, and MongoDB persistence | Hosted setup needs a continuously running worker and managed Kafka; current Compose settings are local-only. |
-| Frontend | Serve from Express | The app uses EJS templates and static files, so a separate static host adds CORS and deployment coordination without benefit. |
+| Render Free + Atlas Free | A public link with durable accounts and history | Cold starts, quotas and single-process delivery |
+| Docker Compose locally | Demonstrate Kafka recovery, Redis broadcast and worker health | Requires Docker and a running laptop |
+| A VM with Docker and a TLS proxy | Keep the full pipeline online on a single host | Operate backups, patching, TLS and disk monitoring. No high availability. Do not expose local infrastructure ports. |
+| Managed containers, Atlas, Redis and Kafka | Independent workers and horizontal scale | Budget for the services, configure TLS and broker authentication, and address shared presence and session revocation |
+| Vercel static client with a separate backend | A future SPA with independent releases | Adds two deployments and cross-origin coordination. A worker still needs long-lived compute. |
+| Kubernetes | Demonstrate orchestration after load testing | Higher operational cost and complexity |
 
-Keep one web instance until Socket.IO's Redis adapter and shared online-presence storage are implemented. The local worker uses stable message IDs and idempotent MongoDB upserts, but has no dead-letter queue, bounded retry policy, or hosted worker health monitoring.
+## Frontend choices
 
-## Architecture options to review
+| Design | Assessment |
+| --- | --- |
+| EJS partials and browser JavaScript | Current choice. Server-rendered history, same-origin sessions and no extra build step. Navigation rejoins sockets. |
+| React, TypeScript and Vite served by Express | Best next step for persistent navigation, unread state and optimistic updates. Keep one Socket.IO connection in a provider, route by room ID and reconcile by message ID. Add authenticated JSON endpoints first. |
+| Progressive React islands or HTMX | Migrate one feature at a time while keeping forms and templates. Avoid two owners for live message state. |
+| Next.js or another SSR framework | Useful if a public site with server rendering becomes important. Adds little for authenticated chat alone. |
+| Vue or Svelte SPA | Similar architecture to the Vite option with different component conventions. |
+| PWA | Add installability on top of any option. Keep private pages and history out of shared caches. |
 
-- **Current local profile:** Socket.IO web service, Kafka producer, separate Kafka worker, MongoDB persistence, and Redis Pub/Sub fanout. The local flow is implemented in Compose but requires live validation before hosted use.
-- **Simpler hosted alternative:** One always-on Node service, MongoDB, and Redis with direct Mongo persistence, if deliberately added as an alternate profile. This removes Kafka buffering and Redis Pub/Sub remains transient.
-- **Multi-instance profile:** Add the official Socket.IO Redis adapter and shared presence, plus bounded retry/dead-letter handling and worker health monitoring. Keep web and worker on persistent compute. Do not run the consumer on a sleeping/free web service.
+## Operating boundaries
 
-The multi-instance profile is not implemented or verified end to end. The local profile is intended for a single-machine demonstration.
+The distributed profile publishes saved records to room channels. Each subscribed web process emits locally. HTTP polling across multiple instances requires [session affinity](https://socket.io/docs/v4/using-multiple-nodes/). Presence, live logout disconnection and throttling are process-local. Add shared state and cross-instance revocation before running replicas. A two-node delivery and failure test should precede scale claims. Never run a second direct-mode instance against the same database and expect live fanout.
 
-## Provider tradeoffs
-
-- **Render:** A free web service supports WebSockets but sleeps after 15 minutes without inbound traffic and takes about a minute to wake. Render says its free instances are for hobby/testing and not production. The current pricing page lists the smallest always-on web service at $7/month. This is the simplest predictable public demo.
-- **Railway:** Persistent services and long-lived WebSockets are supported. Hobby is a $5/month minimum that is applied to usage, so the final charge depends on resources. Good alternative if you prefer usage-based billing and are comfortable configuring the project.
-- **Fly.io:** Supports long-running app machines and gives fine-grained compute pricing; small machines start around a few dollars monthly, but persistent always-on operation, RAM, storage, and India-region egress affect the actual bill. More operational setup than Render.
-- **MongoDB Atlas:** Free shared tier suits a small demo but has shared-resource and data-transfer limits. Upgrade to a paid tier if the application needs dependable production uptime, backups, or more capacity.
-- **Upstash Redis:** The free plan is appropriate for a small demo; usage limits apply. Monitor commands and bandwidth before giving the app a public event or interview traffic.
-- **Kafka:** If the original scalable profile is selected, use a managed Kafka provider with TLS/SASL credentials and a continuously available consumer worker. Include current Kafka/worker usage in the estimate; do not assume a free plan supports the consumer.
-
-Provider prices and free-tier limits change. Check provider billing pages before enabling a paid plan. No provider account, cluster, or paid resource was created. There is no approved architecture or final cost estimate yet; Kafka pricing and a separate worker must be included if the original scalable profile is selected.
-
-## Prepare provider services
-
-1. Create a MongoDB Atlas project and cluster. Create an application database user, configure network access for the application host, and copy the application's `mongodb+srv://` connection string. Use a unique password and restrict access as tightly as the host's outbound networking allows.
-2. Create a Redis database in Upstash and copy its **Redis connection URL** (TLS URL if provided). Never put either URI in source control.
-3. Do not push from the current folders yet. The backup has no Git metadata, and the sibling Git directory tracks a committed `.env` but not the application source. Reconcile the repository and rotate that credential before using GitHub.
-4. In Render, create a Web Service from that repository. Set build command `npm ci`, start command `npm start`, health check path `/health/ready`, and choose an always-on paid instance. Do not select the sleeping free instance for a live demonstration.
-5. Add these values in the Render service's Environment settings. Mark database, Redis, and session values secret:
-
-   - `NODE_ENV=production`
-   - `DB_URL=<Atlas connection URI>`
-   - `REDIS_URL=<Upstash Redis URL>`
-   - `KAFKA_BROKERS=<managed Kafka broker list>` and provider TLS/SASL settings as required
-   - `SESSION_SECRET=<at least 32 random characters>`
-   - `ALLOWED_ORIGINS=` (same-origin UI uses `RENDER_EXTERNAL_URL`)
-   - `PORT` is assigned by Render; the application reads it automatically.
-
-Render can terminate public HTTPS and forward traffic to the service. If selected later, open the generated `https://...onrender.com` address; Socket.IO uses the same origin. If a separate frontend is introduced, set `ALLOWED_ORIGINS` to its exact HTTPS origin.
-
-## Local production-style start
-
-Copy `.env.example` to `.env`, set a random `SESSION_SECRET` of at least 32 characters, configure `DB_URL`, `REDIS_URL`, and `KAFKA_BROKERS`, then start both the web process and `node worker.js` against local services:
-
-```powershell
-npm ci
-npm start
-node worker.js
-```
-
-Run `npm start` and `node worker.js` in separate terminals or separate hosted processes.
-
-Do not commit `.env`. In hosted environments, use the provider's encrypted environment-variable settings instead. The app exposes `/health/live` and `/health/ready`; web readiness includes MongoDB, Redis, and the Kafka producer. Logs are JSON lines to stdout/stderr. SIGTERM/SIGINT closes Socket.IO, Redis, MongoDB, and the web Kafka producer. The Kafka worker is a separate process and must be deployed independently.
-
-## Updating the deployed app
-
-After repository cleanup, architecture approval, and successful functional verification, commit and push changes to the connected deployment branch. Render can build with `npm ci` and `npm start`. Review the deployment log, then open `/health/ready` and the app URL. Never add secrets to commit history; rotate any credential that was committed.
-
-## Current limits
-
-- One backend instance is supported by the in-memory online-user list and local Socket.IO rooms.
-- The worker persists Kafka records to MongoDB before publishing live events to Redis. Redis Pub/Sub remains transient. Handler failures leave the Kafka record uncommitted for consumer retry behavior; the app has no explicit dead-letter topic or retry policy.
-- Authentication and basic rate limits are implemented. There is no email verification, password recovery, moderation, or distributed rate limiting.
-- Direct rooms have two-participant access checks; public groups remain open to all signed-in users.
-- Atlas/Upstash free services and Render's smallest paid service are suitable for a demonstration, not a production availability commitment.
+Full Compose is a development configuration. For a public deployment of that pipeline, isolate the brokers, configure authenticated encrypted connections, provision durable volumes and backups, and monitor worker readiness separately. The repository's Kafka client currently expects a private local broker.

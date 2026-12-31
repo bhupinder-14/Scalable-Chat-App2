@@ -1,3 +1,6 @@
+process.env.MONGODB_TARGET = "local";
+process.env.LOCAL_DB_URL = "mongodb://127.0.0.1:27017/test-only";
+process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-characters";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseTrustProxy } = require("../config/server-config");

@@ -20,6 +20,7 @@ class PollingSocket {
         this.cookie = `chat_session=${createToken(String(user._id), user.sessionVersion || 0)}`;
         this.sid = null;
         this.nextAckId = 0;
+        this.events = [];
     }
 
     async request(method, url, body) {
@@ -62,6 +63,7 @@ class PollingSocket {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
             const packets = await this.pollPackets();
+            this.events.push(...packets.filter(packet => packet.startsWith("42")));
             const ack = packets.find((packet) => packet.startsWith(`43${id}`));
             if (ack) return JSON.parse(ack.slice(`43${id}`.length))[0];
             if (packets.some((packet) => packet.startsWith("44"))) throw new Error("Socket.IO rejected the event connection");
@@ -72,7 +74,7 @@ class PollingSocket {
     async waitForEvent(eventName, predicate = () => true, timeoutMs = 20_000) {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
-            const packets = await this.pollPackets();
+            const packets = this.events.length ? this.events.splice(0) : await this.pollPackets();
             for (const packet of packets) {
                 if (!packet.startsWith("42")) continue;
                 let event;

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: relay-chat-bhupinder
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /health/ready
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DELIVERY_MODE
+        value: direct
+      - key: MONGODB_TARGET
+        value: atlas
+      - key: DB_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "1"

@@ -112,3 +112,17 @@ test("Kafka worker rejects malformed or oversized message records", async () => 
     const persist = createPersistAndFanout({ Chat: {}, pub: {} });
     await assert.rejects(persist({ message: "x" }), /Invalid Kafka chat record/);
 });
+
+test("a conflicting replay cannot publish another room's saved message", async () => {
+    const saved = {
+        messageId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        roomid: "507f1f77bcf86cd799439011",
+        senderId: "507f1f77bcf86cd799439012",
+        sender: "Dev", content: "private", createdAt: new Date(),
+    };
+    const persist = createPersistAndFanout({
+        Chat: { findOneAndUpdate: () => ({ lean: async () => saved }) },
+        pub: { publish: () => assert.fail("must not publish conflicting record") },
+    });
+    await persist({ ...saved, roomid: "507f1f77bcf86cd799439013", message: "private" });
+});

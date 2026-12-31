@@ -7,10 +7,11 @@ const User = require("./models/user");
 const Group = require("./models/group");
 const Chat = require("./models/chat");
 const connect = require("./config/db-config");
-const { pub, sub } = require("./redis/redisClient");
-const { port, trustProxy, allowedOrigins } = require("./config/server-config");
+const { deliveryMode, port, trustProxy, allowedOrigins } = require("./config/server-config");
+const distributed = deliveryMode === "kafka";
+const { pub, sub } = distributed ? require("./redis/redisClient") : {};
 const socketHandlers = require("./sockets/socketHandlers");
-const kafka = require("./kafka/kafka");
+const kafka = distributed ? require("./kafka/kafka") : null;
 const { chatRoutes, groupRoutes, joinRoutes } = require("./routes");
 const authRoutes = require("./routes/authRoutes");
 const { loadUser, requireAuth, userFromCookieHeader } = require("./security/auth");
@@ -45,8 +46,8 @@ app.use((_req, res, next) => {
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health/live", (_req, res) => res.status(200).json({ status: "ok" }));
 app.get("/health/ready", (_req, res) => {
-    const ready = mongoose.connection.readyState === 1 && pub.status === "ready" && sub.status === "ready" && kafka.producerReady;
-    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready" });
+    const ready = mongoose.connection.readyState === 1 && (!distributed || (pub.status === "ready" && sub.status === "ready" && kafka.producerReady));
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready", deliveryMode });
 });
 app.get("/", (_req, res) => res.redirect("/group"));
 
@@ -60,7 +61,7 @@ app.use((error, _req, res, _next) => {
     res.status(500).send("Internal server error");
 });
 
-socketHandlers(io);
+socketHandlers(io, distributed ? undefined : require("./messaging/direct").directDelivery(Chat));
 io.use(async (socket, next) => {
     try {
         const origin = socket.handshake.headers.origin;
@@ -79,8 +80,10 @@ io.use(async (socket, next) => {
 async function start() {
     await connect();
     await Promise.all([User.init(), Group.init(), Chat.init()]);
-    await Promise.all([pub.connect(), sub.connect()]);
-    await kafka.connectProducer();
+    if (distributed) {
+        await Promise.all([pub.connect(), sub.connect()]);
+        await kafka.connectProducer();
+    }
     await new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(port, "0.0.0.0", () => {
@@ -88,7 +91,7 @@ async function start() {
             resolve();
         });
     });
-    console.log(JSON.stringify({ level: "info", message: "server listening", port }));
+    console.log(JSON.stringify({ level: "info", message: "server listening", port, deliveryMode }));
 }
 
 let shuttingDown = false;
@@ -100,7 +103,7 @@ async function shutdown(signal) {
     timeout.unref();
     try {
         await new Promise((resolve) => io.close(resolve));
-        await Promise.allSettled([pub.quit(), sub.quit(), mongoose.disconnect(), kafka.disconnectProducer()]);
+        await Promise.allSettled([pub?.quit(), sub?.quit(), mongoose.disconnect(), kafka?.disconnectProducer()]);
         clearTimeout(timeout);
         process.exit(0);
     } catch (error) {

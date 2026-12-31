@@ -36,6 +36,13 @@ function createPersistAndFanout({ Chat, pub }) {
             throw error;
         }
 
+        // A request ID is client supplied. Never replay an unrelated record
+        // into the requesting room, or confirm a conflicting payload as saved.
+        if (String(saved.roomid) !== record.roomid || String(saved.senderId) !== record.senderId
+            || saved.content !== record.message) {
+            console.warn(JSON.stringify({ level: "warn", event: "message_id_conflict", messageId: record.messageId }));
+            return;
+        }
         try {
             await pub.publish(`room:${record.roomid}`, JSON.stringify({
                 messageId: saved.messageId,

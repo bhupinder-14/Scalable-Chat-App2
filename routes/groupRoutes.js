@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const directory = require("./directory");
 const Group = require("../models/group");
 const User = require("../models/user");
 const rateLimit = require("../security/rateLimit");
@@ -9,12 +10,7 @@ const createGroupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 20 });
 
 router.get("/", async (req, res) => {
     try {
-        const [groups, conversations, users] = await Promise.all([
-            Group.find({ isPersonal: false }).sort({ _id: -1 }).limit(200),
-            Group.find({ isPersonal: true, participants: req.user._id }).populate("participants", "displayName username").sort({ updatedAt: -1, _id: -1 }).limit(100),
-            User.find({ _id: { $ne: req.user._id } }).select("username displayName").sort({ username: 1 }).limit(200).lean(),
-        ]);
-        res.render("home", { groups, conversations: conversations.filter((room) => canAccessRoom(room, req.user._id)), users, user: req.user });
+        res.render("home", await directory(req.user));
     } catch (error) {
         console.error(JSON.stringify({ level: "error", event: "group_list_failed", error: error.message }));
         res.status(500).send("Error fetching groups");
@@ -25,8 +21,8 @@ router.post("/", sameOrigin, createGroupLimiter, async (req, res) => {
     try {
         const name = typeof req.body.name === "string" ? req.body.name.trim().slice(0, 100) : "";
         if (!name) return res.status(400).send("Group name is required");
-        await Group.create({ name, createdBy: req.user._id, isPersonal: false });
-        res.redirect("/group");
+        const group = await Group.create({ name, createdBy: req.user._id, isPersonal: false });
+        res.redirect(`/chat/${group._id}`);
     } catch (error) {
         console.error(JSON.stringify({ level: "error", event: "group_create_failed", error: error.message }));
         res.status(500).send("Unable to create group");

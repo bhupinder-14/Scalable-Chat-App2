@@ -1,0 +1,40 @@
+name: Verify chat
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Boot isolated local stack
+        run: |
+          sed "s/^SESSION_SECRET=.*/SESSION_SECRET=$(openssl rand -hex 32)/" .env.local.example > .env.local
+          docker compose --env-file .env.local up --build -d --wait --wait-timeout 240
+      - name: Verify Kafka, persistence, Redis and private rooms
+        run: |
+          docker compose --env-file .env.local exec -T web npm run test:local
+          docker compose --env-file .env.local exec -T web node scripts/room-authorization-integration.js
+      - name: Test desktop and mobile chat in both profiles
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          python scripts/browser-smoke.py
+          PORT=3311 DELIVERY_MODE=direct MONGODB_TARGET=local LOCAL_DB_URL=mongodb://127.0.0.1:27017/relay_ci ALLOWED_ORIGINS=http://localhost:3311 node index.js &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry-connrefused --retry 10 --retry-delay 1 http://localhost:3311/health/ready
+          CHAT_TEST_PORT=3311 python scripts/browser-smoke.py
+      - if: failure()
+        run: docker compose --env-file .env.local ps
+      - if: always()
+        run: docker compose --env-file .env.local down

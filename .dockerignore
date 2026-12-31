@@ -5,3 +5,7 @@ node_modules
 project-knowledge
 test
 npm-debug.log
+.github
+docs
+*.md
+*.py

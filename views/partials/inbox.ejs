@@ -1,0 +1,63 @@
+<aside class="inbox">
+  <header><%- include('brand') %>
+    <button class="icon" data-open="new-direct" aria-label="New direct message" title="New direct message">
+      <svg viewBox="0 0 24 24"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M10 11l9-9 3 3-9 9-4 1Z"/></svg>
+    </button>
+  </header>
+  <label class="search">
+    <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+    <input id="filter" type="search" placeholder="Find a conversation" aria-label="Find a conversation">
+  </label>
+  <nav aria-label="Conversations">
+    <% for (const direct of [false,true]) {
+      const title = direct ? 'Direct messages' : 'Public rooms';
+      const items = direct ? conversations : groups;
+    %>
+      <section>
+        <h2><%= title %>
+          <button data-open="<%= direct ? 'new-direct' : 'new-room' %>" aria-label="<%= direct ? 'Start direct chat' : 'Create room' %>">+</button>
+        </h2>
+        <% for (const item of items) {
+          const other = direct && item.participants.find(p => String(p._id) !== String(user._id));
+          const name = direct ? other.displayName : item.name;
+        %>
+          <a class="row" href="/chat/<%= item._id %>" <%= String(item._id) === active ? 'aria-current=page' : '' %> data-name="<%= name %> <%= other?.username || '' %>">
+            <span class="<%= direct ? 'avatar' : 'hash' %>" aria-hidden="true"><%= direct ? Array.from(name)[0].toUpperCase() : '#' %></span>
+            <span class="truncate"><%= name %><% if(direct) { %><small>@<%= other.username %></small><% } %></span>
+          </a>
+        <% } %>
+        <% if (!items.length) { %><p class="hint"><%= direct ? 'No direct messages yet.' : 'Create the first room.' %></p><% } %>
+      </section>
+    <% } %>
+    <p class="hint" id="no-results" role="status" hidden>No conversations found.</p>
+  </nav>
+  <footer>
+    <span class="avatar"><%= Array.from(user.displayName)[0].toUpperCase() %></span>
+    <strong class="truncate"><%= user.displayName %><small>@<%= user.username %></small></strong>
+    <form action="/auth/logout" method="POST">
+      <button class="icon" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
+    </form>
+  </footer>
+</aside>
+<dialog id="new-room" aria-labelledby="room-title">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="room-title">Create a room</h2>
+  <p>Everyone with an account can read and join this room.</p>
+  <form action="/group" method="POST">
+    <label>Room name<input name="name" maxlength="100" pattern=".*\S.*" required placeholder="e.g. Weekend plans" autofocus></label>
+    <button class="primary">Create room</button>
+  </form>
+</dialog>
+<dialog id="new-direct" aria-labelledby="direct-title">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="direct-title">Direct message</h2>
+  <p>Only you and the recipient can open this conversation.</p>
+  <form action="/group/direct" method="POST">
+    <label>Username<input name="username" list="members" required placeholder="Find or enter a username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+" autofocus></label>
+    <datalist id="members">
+      <% for (const person of users) { %><option value="<%= person.username %>"><%= person.displayName %></option><% } %>
+    </datalist>
+    <button class="primary">Open chat</button>
+  </form>
+</dialog>
+<script src="/scripts/inbox.js" defer></script>

@@ -8,7 +8,7 @@ const ALICE = "507f1f77bcf86cd799439012";
 const BOB = "507f1f77bcf86cd799439013";
 const OUTSIDER = "507f1f77bcf86cd799439014";
 
-function createHarness(initialGroup) {
+function createHarness(initialGroup, transport) {
     let group = initialGroup;
     const redisPath = require.resolve("../redis/redisClient");
     const groupPath = require.resolve("../models/group");
@@ -52,7 +52,7 @@ function createHarness(initialGroup) {
         on(event, callback) { ioHandlers.set(event, callback); },
         to(room) { return { emit(event, data) { broadcasts.push({ room, event, data }); } }; },
     };
-    registerHandlers(io);
+    registerHandlers(io, transport);
     const sockets = [];
     function connect(id, userId, displayName) {
         const handlers = new Map();
@@ -219,6 +219,45 @@ test("disconnecting or sending a message clears an active typing indicator", asy
         assert.ok(harness.broadcasts.some((entry) =>
             entry.event === "user_typing" && entry.data.senderId === BOB && entry.data.isTyping === false
         ));
+    } finally {
+        await harness.cleanup();
+    }
+});
+test("direct mode delivers only after save, with no Kafka or Redis", async () => {
+    const { directDelivery } = require("../messaging/direct");
+    let resolveWrite;
+    const stored = new Promise(resolve => { resolveWrite = resolve; });
+    const transport = directDelivery({
+        findOneAndUpdate(_query, update) {
+            return { lean: async () => { await stored; return update.$setOnInsert; } };
+        },
+    });
+    const harness = createHarness({ _id: ROOM, isPersonal: false }, transport);
+    try {
+        const alice = harness.connect("socket-a", ALICE, "Asha");
+        assert.equal((await emitAck(alice, "join_room", { roomid: ROOM })).ok, true);
+        const sending = emitAck(alice, "new_msg", { roomid: ROOM, message: "hello" });
+        await new Promise(setImmediate);
+        assert.ok(!harness.broadcasts.some(e => e.event === "msg_rcvd"));
+        resolveWrite();
+        const ack = await sending;
+        assert.equal(ack.ok, true);
+        assert.equal(ack.queued, false);
+        assert.equal(harness.published.length, 0);
+        assert.ok(harness.broadcasts.some(e => e.event === "msg_rcvd" && e.data.message === "hello"));
+        assert.ok(harness.broadcasts.some(e => e.event === "message_status" && e.data.requestId === ack.requestId));
+    } finally {
+        await harness.cleanup();
+    }
+});
+
+test("malformed socket payloads are rejected without throwing", async () => {
+    const harness = createHarness({ _id: ROOM, isPersonal: false });
+    try {
+        const socket = harness.connect("socket-a", ALICE, "Asha");
+        for (const event of ["join_room", "typing", "new_msg"]) {
+            assert.equal((await emitAck(socket, event, null)).ok, false);
+        }
     } finally {
         await harness.cleanup();
     }
