@@ -1,5 +1,9 @@
 # Relay · Scalable Real-Time Chat
 
+**[Open the live demo](https://relay-chat-bhupinder.onrender.com/)** · [Check readiness](https://relay-chat-bhupinder.onrender.com/health/ready) · [See the desktop UI](docs/desktop.png)
+
+The free service can take about a minute to wake. Create a test account with a disposable password and open a public room. For direct messages, use a second account in a private window. Usernames and display names appear in the member directory. Use sample data only.
+
 An Express and Socket.IO chat app with private conversations, public rooms and two message delivery profiles. The same UI shows when a connection drops and when a message has reached storage.
 
 | Profile | Message path | Purpose |
